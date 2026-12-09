@@ -414,7 +414,9 @@ without loss (DEFLATE with the predictor of its type). Its scratch rasters go to
 of `out`, removed at the end. The result is the alignment: `{"success", "tx", "ty", "thetaDeg", "scale",
 "shiftZ", "inlierCount", "inlierRatio", "rmse", "confidence", "correlation", "overlap", "pivotX",
 "pivotY", "mode", "warning"}`. Rasters that cannot be aligned (no overlap, no texture, a match that is
-not good enough) are `error: "internal"` with why.
+not good enough, a transform that is not a georeferencing error, a pair `alignValidation` refuses) are
+`error: "invalid"` with why ("Alignment failed: ..."): the answer of the data, not a fault (`internal`
+before 2.16.2).
 
 `alignValidation` (no `out`) checks the pair before an alignment: the result is `{"ok", "errors",
 "warnings", "summary": {"sourceCrs", "referenceCrs", "crsMismatch", "overlapPercent", "sourceType",
@@ -505,7 +507,7 @@ request had none that could be read.
 | `crashed` | The worker ended without a response. |
 | `timeout` | The client's deadline passed. Never written by the program; clients use it for their own timeouts. |
 | `nospace` | The device `out` lies on is full. |
-| `invalid` | (1.3) The operation refuses its arguments for this file: a `mask` of a raster of 2 bands. Answered only to the operations of 1.3. |
+| `invalid` | (1.3) The operation refuses its arguments for this file: a `mask` of a raster of 2 bands, an `align` of rasters that cannot be aligned. Answered only to the operations of 1.3. |
 | `internal` | Anything else: a request that is not valid, an operation that does not exist or is not available, a defect. |
 
 A client treats a response line longer than 16 MiB, a line that is not valid JSON, or a response
