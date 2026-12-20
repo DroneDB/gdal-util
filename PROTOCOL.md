@@ -1,6 +1,6 @@
 # gdal-util protocol
 
-**Protocol version 1.6**
+**Protocol version 1.7**
 
 SPDX-License-Identifier: CC0-1.0
 
@@ -47,7 +47,7 @@ such a file: read it, never open a path or a URL in it.
 | --- | --- |
 | `gdal-util --version` | Prints one line, `gdal-util <version> protocol <major>.<minor>`, and exits 0. `<version>` is the version of the DroneDB build that contains the program. Nothing else is initialised. |
 | `gdal-util --serve` | Serves the requests of this document on standard input and output. File paths are never taken from the command line in this mode. In the sandbox mode `strict` it exits with status 3 and a message that names the missing layer, without serving, when this host lacks a layer (section 9). |
-| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align` and `alignValidation` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
+| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation` and `convertModel` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
 | `gdal-util --sandbox-report` | Prints the sandbox mode and, one line per layer, whether this host offers it (section 9), and exits 0 whatever is missing. |
 | anything else | Prints a usage line to standard error and exits 2. |
 
@@ -61,9 +61,9 @@ Every request is an object:
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `id` | integer | A signed 64-bit integer, echoed in the response. |
-| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate` or `photoTile`. |
+| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `photoTile` or `convertModel`. |
 | `path` | string | The file to read: an absolute path. See section 6 for `path64`. |
-| `out` | string | The file to write (a folder, for `vector` and `resizeImages`), an absolute path, for the operations that write (`thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `sampleCloud`, `mask`, `resizeImages`, `mergeBands`, `mergePreview`, `align`). The folder it lies in exists and is the only place the operation writes to (for `cog`, a scratch file or two and the statistics beside the COG; for `copc`, the temporary files of the build). See section 6 for `out64`. |
+| `out` | string | The file to write (a folder, for `vector`, `resizeImages` and `convertModel`), an absolute path, for the operations that write (`thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `sampleCloud`, `mask`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `convertModel`). The folder it lies in exists and is the only place the operation writes to (for `cog`, a scratch file or two and the statistics beside the COG; for `copc`, the temporary files of the build). See section 6 for `out64`. |
 | `params` | object | The members the operation defines. A missing `params` is an empty object. |
 
 Members a request does not define are ignored, so that later minor versions can add optional
@@ -492,6 +492,24 @@ Served by a worker of `--serve`, as `thumbnail`, with its limits.
 The result is `{"bytes": <size of the file written>}`. A photo that cannot be opened is
 `error: "unreadable"`; params that are not these are `error: "internal"`.
 
+### 3.19 `convertModel` (1.7)
+
+```json
+{"id":24,"op":"convertModel","path":"/data/ds/model.glb","out":"/tmp/ddb_assimp_convert_x","params":{}}
+```
+
+Writes the model `path` (glTF 2.0 and 1.0, GLB, STL) as a Wavefront OBJ in the folder `out`, with its MTL
+and the images embedded in the model next to it. No params. The OBJ has the triangles of the scene at the
+place its nodes give them, the colours of the vertices (`v x y z r g b`) and the first set of texture
+coordinates; points, lines and normals are left out. A glTF 2.0 is read a part at a time, in less memory
+than the size of its file (a Draco mesh is decoded whole, one at a time); an STL, a glTF 1.0 and one with
+sparse accessors are read whole, in several times their size. An image that the model names in a file is
+named in the MTL as the model names it, and is not copied.
+
+The result is `{"obj": "model.obj", "mtl": "model.mtl"}`, names of files in `out` (as `...64` when they are no
+UTF-8), without `mtl` when there is none. A file that is not what it says, or has no triangles, is error
+`unreadable`. Runs only with `--request`, which writes progress lines.
+
 ## 4. Responses
 
 A success: `{"id": <id>, "ok": true, "result": {...}}`. A failure:
@@ -581,12 +599,12 @@ What a worker may do once confined (Linux; README.md has the details and the oth
   `inputs` of `copc` and `rasterShapes` and of the sources of `resizeImages` and of the `inputs` of `mergeBands` and `mergePreview`, the `reference` of `align` and `alignValidation`; the folders of the data of GDAL and PROJ, of the files libddb ships and of
   the program, and of the libraries it loaded; the user directory of PROJ; the system files it needs (`/proc/self`, `/dev/null`,
   `/dev/urandom`, `/etc/localtime`, the time zone data). Nothing else.
-* **Write** in the folder `out` lies in (the folder `out` is, for `vector` and `resizeImages`), which the client made
+* **Write** in the folder `out` lies in (the folder `out` is, for `vector`, `resizeImages` and `convertModel`), which the client made
   for the request and which must exist. Nothing else.
 * **Not** open a network socket, start a program or another process (a thread is allowed), leave
   its process group, trace another process or signal another process.
 * **Limits**, set for each request from its operation: cpu time below the client's wait (25 s for
-  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics` and `validate` the run time
+  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate` and `convertModel` the run time
   of the client for each thread), address space (a share of the memory of the machine or its
   container; for `copc` plus the size of its point clouds, which the builder maps whole), the size of a file written, open files, no core files. A limit the process already
   has from its starter (`ulimit`, a container) is never raised. The cpu time of a process is that
