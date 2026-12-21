@@ -1,6 +1,6 @@
 # gdal-util protocol
 
-**Protocol version 1.7**
+**Protocol version 1.8**
 
 SPDX-License-Identifier: CC0-1.0
 
@@ -47,7 +47,7 @@ such a file: read it, never open a path or a URL in it.
 | --- | --- |
 | `gdal-util --version` | Prints one line, `gdal-util <version> protocol <major>.<minor>`, and exits 0. `<version>` is the version of the DroneDB build that contains the program. Nothing else is initialised. |
 | `gdal-util --serve` | Serves the requests of this document on standard input and output. File paths are never taken from the command line in this mode. In the sandbox mode `strict` it exits with status 3 and a message that names the missing layer, without serving, when this host lacks a layer (section 9). |
-| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation` and `convertModel` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
+| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `convertModel` and `crsProbe` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
 | `gdal-util --sandbox-report` | Prints the sandbox mode and, one line per layer, whether this host offers it (section 9), and exits 0 whatever is missing. |
 | anything else | Prints a usage line to standard error and exits 2. |
 
@@ -61,7 +61,7 @@ Every request is an object:
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `id` | integer | A signed 64-bit integer, echoed in the response. |
-| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `photoTile` or `convertModel`. |
+| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `photoTile`, `convertModel` or `crsProbe`. |
 | `path` | string | The file to read: an absolute path. See section 6 for `path64`. |
 | `out` | string | The file to write (a folder, for `vector`, `resizeImages` and `convertModel`), an absolute path, for the operations that write (`thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `sampleCloud`, `mask`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `convertModel`). The folder it lies in exists and is the only place the operation writes to (for `cog`, a scratch file or two and the statistics beside the COG; for `copc`, the temporary files of the build). See section 6 for `out64`. |
 | `params` | object | The members the operation defines. A missing `params` is an empty object. |
@@ -510,6 +510,41 @@ The result is `{"obj": "model.obj", "mtl": "model.mtl"}`, names of files in `out
 UTF-8), without `mtl` when there is none. A file that is not what it says, or has no triangles, is error
 `unreadable`. Runs only with `--request`, which writes progress lines.
 
+### 3.20 `crsProbe` (1.8)
+
+```json
+{"id":25,"op":"crsProbe","path":"/data/ds/a.tif","params":{"inputs":[{"path":"/data/ds/a.tif"},{"path":"/data/ds/b.tif"}],"crs":["PROJCRS[\"NZGD2000 / New Zealand Transverse Mercator 2000\",...]"],"traces":true,"companions":true}}
+```
+
+Reads where each raster of `inputs` (`path` is the first of them; no `out`) would be on the earth under the
+coordinate reference systems of `crs`, without reading a pixel and without changing a file. One process
+answers for all of them. Every raster is opened as a file of a user is (the extension decides the drivers,
+the files next to it are checked); a raster that cannot be opened is an `error` of its own and the others
+are answered.
+
+| `params` member | Type | Meaning |
+| --- | --- | --- |
+| `inputs` | array | The rasters, a `path` each (`path64` for one that is no UTF-8), as for `rasterShapes`. |
+| `crs` | array of strings | The coordinate reference systems to place each raster in, as WKT 2 (2019) texts. Default: none. |
+| `traces` | boolean | Also return the names of coordinate systems found in the bytes of the file (default false). |
+| `companions` | boolean | Also return the coordinate systems that files next to the raster state (default false). |
+
+The result is `{"files": [...]}`, one item per raster in the order of `inputs`:
+
+| Member | Meaning |
+| --- | --- |
+| `wkt` | The coordinate reference system the file states, as the WKT GDAL reports (for a raster georeferenced only by ground control points, the one of the points): `""` when it has none. As `wkt64` when it is no UTF-8. |
+| `georef` | How the pixels are placed: `"geotransform"` (a geotransform in the file or a world file next to it), `"gcps"` (ground control points) or `"none"`. |
+| `isCog` | Whether the file is a Cloud Optimized GeoTIFF that needs no conversion. |
+| `at` | One item per entry of `crs`, in their order: `{"placeable", "footprint", "center"}`. The raster is placed in that coordinate system (the geotransform, or the transform of the ground control points, with that system in place of the one of the file). `placeable` is true when the four corners and the center transform to finite longitudes and latitudes of WGS 84, the latitudes from -90 to 90; then `footprint` is the ring of the corners as `[longitude, latitude]` pairs, closed (5 points, or the cap of a raster that holds a pole, as the footprint of the index is) and `center` is `[longitude, latitude]`. Else `placeable` is false and both are `null`. All are not placeable for a raster with `georef` `"none"`. |
+| `traces` | Only when asked for: the names found in the first 65 536 bytes of the file. The printable ASCII runs of the bytes are split at `\|`, and each part that is followed by `\|` (trimmed, 4 to 200 characters, the first 256 different ones; a part may start with bytes of the file that are not the name, the printable run it is in starts before it) is returned in the order of the file: the keys of a GeoTIFF write its names that way (`NZGD2000 / New Zealand Transverse Mercator 2000\|NZGD2000\|`), and a program that writes new keys leaves the old bytes. |
+| `companions` | Only when asked for: `[{"file", "text"}]`: `file` is the name (no folder) of a file next to the raster and `text` the coordinate system it states: the text of `<name without its extension>.prj`, and the `SRS` element of `<name>.aux.xml` (read as XML by this program; GDAL's own use of such a file is off). A file that is not there, has no such text, or is larger than 65 536 bytes is left out. |
+| `error` | Only for a raster that cannot be read: why, without a path. The other members are absent. |
+
+The footprint and the center are computed by the code that makes the footprint of the index of a raster,
+so a raster placed in the system it states has the footprint its entry has. The coordinate systems of `crs`
+that GDAL cannot read are `error: "invalid"`. Runs only with `--request`.
+
 ## 4. Responses
 
 A success: `{"id": <id>, "ok": true, "result": {...}}`. A failure:
@@ -540,7 +575,7 @@ with an `id` it did not ask for as a broken program.
 | Wall time of `probe`, `thumbnail` and `photoTile` | 30 s (the client's timeout) |
 | Wall time of `normalize` | 120 s (the client's timeout) |
 | Pixels of a raster to `normalize` | 1 000 000 000 (width times height) |
-| Time of `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics` and `validate` | no limit of the protocol: the client ends the process after an idle time without a line, or at its maximum run time |
+| Time of `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate` and `crsProbe` | no limit of the protocol: the client ends the process after an idle time without a line, or at its maximum run time |
 | Cpu time, memory, file size and open files of a worker | by operation, section 9 |
 
 ## 6. Text that is not UTF-8
@@ -596,7 +631,7 @@ layer the host lacks:
 What a worker may do once confined (Linux; README.md has the details and the other systems):
 
 * **Read** the folder of `path`; the folders of the `source` and `sidecar` params, of the
-  `inputs` of `copc` and `rasterShapes` and of the sources of `resizeImages` and of the `inputs` of `mergeBands` and `mergePreview`, the `reference` of `align` and `alignValidation`; the folders of the data of GDAL and PROJ, of the files libddb ships and of
+  `inputs` of `copc`, `rasterShapes` and `crsProbe` and of the sources of `resizeImages` and of the `inputs` of `mergeBands` and `mergePreview`, the `reference` of `align` and `alignValidation`; the folders of the data of GDAL and PROJ, of the files libddb ships and of
   the program, and of the libraries it loaded; the user directory of PROJ; the system files it needs (`/proc/self`, `/dev/null`,
   `/dev/urandom`, `/etc/localtime`, the time zone data). Nothing else.
 * **Write** in the folder `out` lies in (the folder `out` is, for `vector`, `resizeImages` and `convertModel`), which the client made
@@ -604,7 +639,7 @@ What a worker may do once confined (Linux; README.md has the details and the oth
 * **Not** open a network socket, start a program or another process (a thread is allowed), leave
   its process group, trace another process or signal another process.
 * **Limits**, set for each request from its operation: cpu time below the client's wait (25 s for
-  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate` and `convertModel` the run time
+  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `convertModel` and `crsProbe` the run time
   of the client for each thread), address space (a share of the memory of the machine or its
   container; for `copc` plus the size of its point clouds, which the builder maps whole), the size of a file written, open files, no core files. A limit the process already
   has from its starter (`ulimit`, a container) is never raised. The cpu time of a process is that
