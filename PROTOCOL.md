@@ -534,13 +534,13 @@ The result is `{"files": [...]}`, one item per raster in the order of `inputs`:
 
 | Member | Meaning |
 | --- | --- |
-| `wkt` | The coordinate reference system the file states, as the WKT GDAL reports (for a raster georeferenced only by ground control points, the one of the points): `""` when it has none. As `wkt64` when it is no UTF-8. |
+| `wkt` | The coordinate reference system the file states, as the WKT GDAL reports (for a raster georeferenced only by ground control points, the one of the points), with its vertical part, that of the keys of a GeoTIFF 1.0 file too (`GTIFF_REPORT_COMPD_CS=YES`; GDAL drops it by default, and the probe of the index keeps that default): `""` when it has none. As `wkt64` when it is no UTF-8. |
 | `georef` | How the pixels are placed: `"geotransform"` (a geotransform in the file or a world file next to it), `"gcps"` (ground control points) or `"none"`. |
 | `cogLayout` | Whether GDAL reports the layout of the file as the one of a Cloud Optimized GeoTIFF (`LAYOUT=COG` in the `IMAGE_STRUCTURE` metadata): the files that GDAL updates in place only when the layout may be lost, as `setCrs` does. |
 | `at` | One item per entry of `crs`, in their order: `{"placeable", "footprint", "center"}`. The raster is placed in that coordinate system (the geotransform, or the transform of the ground control points, with that system in place of the one of the file). `placeable` is true when the four corners and the center transform to finite longitudes and latitudes of WGS 84, the latitudes from -90 to 90; then `footprint` is the ring of the corners as `[longitude, latitude]` pairs, closed (5 points, or the cap of a raster that holds a pole, as the footprint of the index is) and `center` is `[longitude, latitude]`. Else `placeable` is false and both are `null`. All are not placeable for a raster with `georef` `"none"`. |
 | `traces` | Only when asked for: the names found in the first 65 536 bytes of the file. The printable ASCII runs of the bytes are split at `\|`, and each part that is followed by `\|` (trimmed, 4 to 200 characters, the first 256 different ones; a part may start with bytes of the file that are not the name, the printable run it is in starts before it) is returned in the order of the file: the keys of a GeoTIFF write its names that way (`NZGD2000 / New Zealand Transverse Mercator 2000\|NZGD2000\|`), and a program that writes new keys leaves the old bytes. |
 | `companions` | Only when asked for: `[{"file", "text"}]`: `file` is the name (no folder) of a file next to the raster and `text` the coordinate system it states: the text of `<name without its extension>.prj`, and the `SRS` element of `<name>.aux.xml` (read as XML by this program; GDAL's own use of such a file is off). A file that is not there, has no such text, or is larger than 65 536 bytes is left out. |
-| `candidates` | Only when asked for, and only for a raster with a georeference whose own coordinate system is neither projected nor geographic (a compound one counts by its horizontal part): `[{"source", "evidence", "wkt", "at"}]`. A candidate is a coordinate system the file points to without stating it as its own, and is one of two kinds. `source` `"file-trace"`: a trace of the file whose end, from the start of the trace or from a character that is not a letter or a digit, is exactly the name of one projected coordinate system of the PROJ database that is not deprecated (the same system listed by several authorities counts once, the EPSG entry first; a name of different systems, and a piece of a name, give none); `evidence` is that name. `source` `"companion"`: a coordinate system of a companion that is projected or geographic (read as a text of a user is: an EPSG code, WKT or a PROJ string, never a file or a URL), a compound one by its horizontal part; `evidence` is the name of the file next to the raster. `wkt` is the horizontal part as a WKT 2 (2019) text and `at` is where the raster would be under it, as an item of `at` above. A candidate that two traces or companions give once is returned once. |
+| `candidates` | Only when asked for, and only for a raster with a georeference whose own coordinate system is neither projected nor geographic (a compound one counts by its horizontal part): `[{"source", "evidence", "wkt", "at"}]`. A candidate is a coordinate system the file points to without stating it as its own, and is one of two kinds. `source` `"file-trace"`: a trace of the file whose end, from the start of the trace or from a character that is not a letter, a digit or `_` (which joins the words of a name of ESRI), is exactly the name of one projected coordinate system of the PROJ database that is not deprecated (the same system listed by several authorities counts once, the EPSG entry first; a name of different systems, and a piece of a name, give none); `evidence` is that name. `source` `"companion"`: a coordinate system of a companion that is projected or geographic (read as a text of a user is: an EPSG code, WKT or a PROJ string, never a file or a URL), a compound one by its horizontal part; `evidence` is the name of the file next to the raster. `wkt` is the horizontal part as a WKT 2 (2019) text and `at` is where the raster would be under it, as an item of `at` above. A candidate that two traces or companions give once is returned once. |
 | `error` | Only for a raster that cannot be read: why, without a path. The other members are absent. |
 
 The footprint and the center are computed by the code that makes the footprint of the index of a raster,
@@ -574,14 +574,19 @@ not read for the copy). A raster that is georeferenced by ground control points 
 
 The result is `{"changed", "previous", "current"}`. `changed` is false, and `out` is not written, when the CRS of
 the file and `crs` are the same CRS (`OGRSpatialReference::IsSame`, the vertical part included). `previous` is
-the CRS the file stated (the one of its ground control points for a file georeferenced by them), and
-`current` the one read back from `out` after the change (the same as `previous` when `changed` is false),
+the CRS the file stated (the one of its ground control points for a file georeferenced by them; its vertical
+part is read as `crsProbe` reads it), and `current` the one read back from `out` after the change (the same as
+`previous` when `changed` is false),
 each as the WKT GDAL reports, absent for none (`previous64` and `current64` for one that is no UTF-8).
 
 `error: "invalid"`, with a sentence for a user that names no path, for a file that is no GeoTIFF, that has no
 georeference (no geotransform, no ground control points, no world file) and for one whose corners and center do not
-transform to finite longitudes and latitudes in `crs` (latitude from -90 to 90, as `crsProbe` says), and for a
-`crs` that is not a projected or geographic one that can be read. A file the open policy refuses is `policy`,
+transform to finite longitudes and latitudes in `crs` (latitude from -90 to 90, as `crsProbe` says), for a
+`crs` that is not a projected or geographic one that can be read, and for a `crs` that `out`, read back, does not
+state (`OGRSpatialReference::IsSame`): GDAL's GeoTIFF writer puts a CRS that the keys cannot hold (a derived
+geographic CRS, a projected one of 3 axes, one without an EPSG code that WKT 1 cannot write or writes as a PROJ
+string) in a PAM file, which is off, and writes some others as keys that read back as another CRS; `out` is then
+left to the caller to remove. A file the open policy refuses is `policy`,
 one that GDAL cannot open `unreadable`, a full device `nospace`. Runs only with `--request`.
 
 ## 4. Responses
