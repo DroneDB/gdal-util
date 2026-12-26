@@ -1,6 +1,6 @@
 # gdal-util protocol
 
-**Protocol version 1.8**
+**Protocol version 1.10**
 
 SPDX-License-Identifier: CC0-1.0
 
@@ -47,7 +47,7 @@ such a file: read it, never open a path or a URL in it.
 | --- | --- |
 | `gdal-util --version` | Prints one line, `gdal-util <version> protocol <major>.<minor>`, and exits 0. `<version>` is the version of the DroneDB build that contains the program. Nothing else is initialised. |
 | `gdal-util --serve` | Serves the requests of this document on standard input and output. File paths are never taken from the command line in this mode. In the sandbox mode `strict` it exits with status 3 and a message that names the missing layer, without serving, when this host lacks a layer (section 9). |
-| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `convertModel`, `crsProbe` and `setCrs` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
+| `gdal-util --request '<json>'` | Handles the one request given as the argument, in this process, writes its response line to standard output and exits 0 when the response is a success and 1 when it is a failure. An operation that runs long (`cog`, `copc`, `mask`) writes progress lines before the response, each a line of its own: `{"progress":<number>}`, the fraction done from 0 to 1, rising. The operations `cog`, `copc`, `vector`, `geoproject`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `convertModel`, `crsProbe`, `setCrs` and `track` run only in this mode. The client writes the argument in ASCII, every other character as a `\uXXXX` escape of JSON: Windows passes a command line to a program in its ANSI code page, which changes the bytes of UTF-8 text. |
 | `gdal-util --sandbox-report` | Prints the sandbox mode and, one line per layer, whether this host offers it (section 9), and exits 0 whatever is missing. |
 | anything else | Prints a usage line to standard error and exits 2. |
 
@@ -61,9 +61,9 @@ Every request is an object:
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `id` | integer | A signed 64-bit integer, echoed in the response. |
-| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `photoTile`, `convertModel`, `crsProbe` or `setCrs`. |
+| `op` | string | The operation: `probe`, `thumbnail`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `pointCloudInfo`, `sampleCloud`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `photoTile`, `convertModel`, `crsProbe`, `setCrs` or `track`. |
 | `path` | string | The file to read: an absolute path. See section 6 for `path64`. |
-| `out` | string | The file to write (a folder, for `vector`, `resizeImages` and `convertModel`), an absolute path, for the operations that write (`thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `sampleCloud`, `mask`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `convertModel`, `setCrs`). The folder it lies in exists and is the only place the operation writes to (for `cog`, a scratch file or two and the statistics beside the COG; for `copc`, the temporary files of the build). See section 6 for `out64`. |
+| `out` | string | The file to write (a folder, for `vector`, `resizeImages` and `convertModel`), an absolute path, for the operations that write (`thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `sampleCloud`, `mask`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `convertModel`, `setCrs`, `track`). The folder it lies in exists and is the only place the operation writes to (for `cog`, a scratch file or two and the statistics beside the COG; for `copc`, the temporary files of the build). See section 6 for `out64`. |
 | `params` | object | The members the operation defines. A missing `params` is an empty object. |
 
 Members a request does not define are ignored, so that later minor versions can add optional
@@ -80,26 +80,28 @@ server is whatever it was started with.
 {"id":7,"op":"probe","path":"/data/ds/ortho.tif","params":{"kind":"raster"}}
 ```
 
-Reads what GDAL finds in a raster or a vector file, as far as the entry of a dataset needs it.
+Reads what GDAL finds in a raster or a vector file, or what the video reader finds in a video
+(1.9), as far as the entry of a dataset needs it.
 
 | `params` member | Type | Meaning |
 | --- | --- | --- |
-| `kind` | string | `raster` or `vector`. Required. |
+| `kind` | string | `raster`, `vector` or `video` (1.9). Required. |
 | `source` | string | `vector` only: the file the user named when `path` is a conversion of it (a DWG converted to a DXF); the drawing's sidecars give its coordinate system. See section 6 for `source64`. |
 | `converted` | boolean | `vector` only: `path` is a conversion of `source`. Default false. |
-| `sidecar` | string | `vector` only: the `.prj` next to `source` that gives a drawing its coordinate system, decided by the client (a client may ignore a `.prj` that is still on disk, for instance one it just removed from its index). An empty string says that none counts. Without the member the server reads the `.prj` it finds. See section 6 for `sidecar64`. |
+| `sidecar` | string | `vector`: the `.prj` next to `source` that gives a drawing its coordinate system, decided by the client (a client may ignore a `.prj` that is still on disk, for instance one it just removed from its index). An empty string says that none counts. Without the member the server reads the `.prj` it finds. `video` (1.9): the `.srt` subtitle file of the video, decided by the client; the server looks for no other one, and without the member or with an empty string it reads none. See section 6 for `sidecar64`. |
 
 The result of a probe:
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `type` | string | `GeoRaster` (a raster with a projection), `Raster` (a raster without) or `Vector`. |
+| `type` | string | `GeoRaster` (a raster with a projection), `Raster` (a raster without), `Vector`, `Video` or `GeoVideo` (1.9, a video with flight data). |
 | `isCog` | boolean | A `GeoRaster` that is already an optimised Cloud Optimized GeoTIFF (no conversion needed); false otherwise. |
 | `properties` | object | The members the entry of the file adds to its properties (see below). |
 | `wkt` | string | A `GeoRaster` with a geotransform: its projection as WKT text. The entry keeps it as its `projection` property. Absent otherwise. |
 | `pointGeom` | object | A GeoJSON `Point` (`coordinates`: longitude, latitude, 0), WGS84: the centre of the footprint. Absent when there is none. |
 | `polygonGeom` | object | A GeoJSON `Polygon` of one closed ring, WGS84: the footprint (a raster: its corners; a vector: the envelope of the layers). Absent when there is none. |
 | `warning` | string | Present when the probe could only describe the file in part, with what to tell the user (at most 2000 bytes): a CAD drawing whose coordinate system GDAL cannot use keeps `georeferenced` but has no footprint. Absent when the probe is whole. |
+| `video` | object | (1.9) A `Video` or a `GeoVideo`: what the video says about itself and its flight (see below). `properties` is then empty and the geometries are absent. |
 
 `properties` of a `GeoRaster`: `width` and `height` (pixels), `geotransform` (six numbers, when
 the raster has one) and `bands` (an array of objects with `type`, the GDAL name of the data type,
@@ -116,13 +118,36 @@ CAD drawing also `georeferenced`, and in `vector` the `crs` (`source`, `label`),
 A file that GDAL cannot open as what `kind` says is `error: "unreadable"`. The probe reads no EXIF
 or other tags of the file.
 
+A probe of kind `video` reads an MP4, M4V or MOV file (ISO base media or QuickTime) with the video
+reader, not with GDAL. It answers `ok` also for a file it cannot read: the reason is then
+`video.notRead`. The members of `video`, each absent when the file does not state it:
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `width`, `height` | integer | The size in pixels as a player shows it, after the rotation. 0 when unknown. |
+| `hasCover` | boolean | The video keeps a picture of itself, which a `thumbnail` renders. |
+| `duration` | number | Seconds. |
+| `frameRate` | number | Frames per second. |
+| `videoCodec` | string | `h264`, `hevc`, else the format name of the file. |
+| `captureTime` | number | When the video was taken, in milliseconds since the Unix epoch. |
+| `make`, `model` | string | The camera. |
+| `telemetry` | string | A `GeoVideo`: where its flight data is, `djmd` (the DJI metadata track), `subtitle` (a caption track of the video), `srt` (the subtitle file) or `location` (one start position). The first of these, in this order, that gives a position. |
+| `protocol` | string | The product file of the `djmd` track. |
+| `fix` | object | A `GeoVideo`: the first position of `telemetry`, after wrong positions are left out: `lat`, `lon` (degrees) and, when known, `absAlt`, `relAlt` (metres), `altitudeKind` (`absolute`, `aboveTakeoff` or `unknown`), `gimbalYaw`, `gimbalPitch`, `gimbalRoll`, `droneYaw`, `dronePitch`, `droneRoll` (degrees). |
+| `damaged` | integer | Samples of the source that could not be decoded. Absent when 0. |
+| `telemetryError` | object | `source` and `reason`: flight data that cannot be decoded, when no source gives a position. |
+| `notRead` | string | The video, or a source of its flight data, was not read (no whole `moov` box, a limit), and why (at most 2000 bytes). No text of the result names a path. |
+
 ### 3.2 `thumbnail`
 
 ```json
 {"id":8,"op":"thumbnail","path":"/data/ds/photo.jpg","out":"/tmp/ddb/req-1/photo.webp","params":{"size":256}}
 ```
 
-Writes the thumbnail of a photo or a raster to `out`, as a WebP file.
+Writes the thumbnail of a photo, a raster or a video to `out`, as a WebP file. That of a video
+(1.9) is made of the picture the video keeps of itself (`hasCover` of its probe), turned as the
+video is shown when the two differ in shape; GDAL never opens the video. A video that keeps none,
+and a WebM, AVI or Matroska video, is `error: "unreadable"`.
 
 | `params` member | Type | Meaning |
 | --- | --- | --- |
@@ -589,6 +614,26 @@ string) in a PAM file, which is off, and writes some others as keys that read ba
 left to the caller to remove. A file the open policy refuses is `policy`,
 one that GDAL cannot open `unreadable`, a full device `nospace`. Runs only with `--request`.
 
+### 3.22 `track` (1.10)
+
+```json
+{"id":1,"op":"track","path":"/data/ds/DJI_0316.MP4","out":"/tmp/ddb/build/track.geojson","params":{"source":"srt","sidecar":"/data/ds/DJI_0316.SRT","maxRateHz":10}}
+```
+
+Writes the flight track of a video to `out`, a GeoJSON file: a `Feature` whose geometry is a
+`LineString` (a `Point` when there is one position only) and whose properties hold one array per
+value, parallel to the positions. Runs only with `--request`, with the limits of a build.
+
+| `params` member | Type | Meaning |
+| --- | --- | --- |
+| `source` | string | The `telemetry` of the probe of the video: `djmd`, `subtitle`, `srt` or `location`. Only that source is read. Required. |
+| `sidecar` | string | The subtitle file, for `srt`. See section 6 for `sidecar64`. |
+| `maxRateHz` | number | The most positions per second. Required, greater than 0. |
+
+The result: `samples` (the positions of the file), `gateDropped` (wrong positions left out) and
+`damaged` (samples or captions that could not be decoded). A source that cannot be read or has no
+position is a failure with the reason; a full device is `nospace`. No message names a path.
+
 ## 4. Responses
 
 A success: `{"id": <id>, "ok": true, "result": {...}}`. A failure:
@@ -619,7 +664,7 @@ with an `id` it did not ask for as a broken program.
 | Wall time of `probe`, `thumbnail` and `photoTile` | 30 s (the client's timeout) |
 | Wall time of `normalize` | 120 s (the client's timeout) |
 | Pixels of a raster to `normalize` | 1 000 000 000 (width times height) |
-| Time of `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `crsProbe` and `setCrs` | no limit of the protocol: the client ends the process after an idle time without a line, or at its maximum run time |
+| Time of `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `crsProbe`, `setCrs` and `track` | no limit of the protocol: the client ends the process after an idle time without a line, or at its maximum run time |
 | Cpu time, memory, file size and open files of a worker | by operation, section 9 |
 
 ## 6. Text that is not UTF-8
@@ -674,7 +719,8 @@ layer the host lacks:
 
 What a worker may do once confined (Linux; README.md has the details and the other systems):
 
-* **Read** the folder of `path`; the folders of the `source` and `sidecar` params, of the
+* **Read**, for a probe of kind `video` and for a `track`, the video and the named subtitle
+  file alone, not their folders. For every other request, the folder of `path`; the folders of the `source` and `sidecar` params, of the
   `inputs` of `copc`, `rasterShapes` and `crsProbe` and of the sources of `resizeImages` and of the `inputs` of `mergeBands` and `mergePreview`, the `reference` of `align` and `alignValidation`; the folders of the data of GDAL and PROJ, of the files libddb ships and of
   the program, and of the libraries it loaded; the user directory of PROJ; the system files it needs (`/proc/self`, `/dev/null`,
   `/dev/urandom`, `/etc/localtime`, the time zone data). Nothing else.
@@ -683,7 +729,7 @@ What a worker may do once confined (Linux; README.md has the details and the oth
 * **Not** open a network socket, start a program or another process (a thread is allowed), leave
   its process group, trace another process or signal another process.
 * **Limits**, set for each request from its operation: cpu time below the client's wait (25 s for
-  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `convertModel`, `crsProbe` and `setCrs` the run time
+  `probe`, `thumbnail` and `photoTile`, 110 s for `normalize`; `cog`, `copc`, `vector`, `geoproject`, `mask`, `rasterShapes`, `resizeImages`, `mergeBands`, `mergePreview`, `align`, `alignValidation`, `statistics`, `validate`, `convertModel`, `crsProbe`, `setCrs` and `track` the run time
   of the client for each thread), address space (a share of the memory of the machine or its
   container; for `copc` plus the size of its point clouds, which the builder maps whole), the size of a file written, open files, no core files. A limit the process already
   has from its starter (`ulimit`, a container) is never raised. The cpu time of a process is that

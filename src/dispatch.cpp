@@ -106,6 +106,13 @@ namespace gdalutil
             return json::object();
         }
 
+        json track(const Request &request)
+        {
+            const auto params = raster::trackParamsFromJson(request.params);
+            return raster::toJson(raster::writeTrackFile(requiredPath(request.path, "path"),
+                                                         requiredPath(request.out, "out"), params));
+        }
+
         json normalize(const Request &request)
         {
             raster::normalizeRaster(requiredPath(request.path, "path"), requiredPath(request.out, "out"));
@@ -152,7 +159,8 @@ namespace gdalutil
             if (request.op == raster::op::kNormalize)
                 return onOneGdalThread([&request] { return normalize(request); });
             if (request.op == raster::op::kCog || request.op == raster::op::kCopc || request.op == raster::op::kVector ||
-                request.op == raster::op::kGeoproject || request.op == raster::op::kSampleCloud)
+                request.op == raster::op::kGeoproject || request.op == raster::op::kSampleCloud ||
+                request.op == raster::op::kTrack)
             {
                 // The builds take as long as they take: a process each, which the client waits for
                 // without a deadline of its own (PROTOCOL.md)
@@ -166,6 +174,8 @@ namespace gdalutil
                     return [&request] { return geoproject(request); };
                 if (request.op == raster::op::kSampleCloud)
                     return [&request, progress] { return sampleCloud(request, *progress); };
+                if (request.op == raster::op::kTrack)
+                    return [&request] { return track(request); };
                 return [&request] { return buildVector(request); };
             }
             // The operations on users' rasters for a call of the host: one process each, as a build

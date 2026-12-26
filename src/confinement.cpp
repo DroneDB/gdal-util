@@ -76,7 +76,7 @@ namespace gdalutil
             return {static_cast<uint64_t>((raster::kConversionTimeout - kConversionCpuMargin).count()), 1, 2, 4 * kGiB,
                     128 * kGiB, 1024};
         }
-        // cog, copc, vector, geoproject and the operations for a call (mask...) run as long as the build takes (the client ends them at its maximum run
+        // cog, copc, vector, geoproject, track and the operations for a call (mask...) run as long as the build takes (the client ends them at its maximum run
         // time) and use several threads: the cpu time of a process is the sum of its threads. The
         // size of a file is bounded only to stop a runaway one.
         Limits buildLimits(uint64_t threads)
@@ -114,7 +114,7 @@ namespace gdalutil
             if (request.op == op::kThumbnail || request.op == op::kPhotoTile)
                 return thumbnailLimits();
             if (request.op == op::kCog || request.op == op::kCopc || request.op == op::kVector ||
-                request.op == op::kGeoproject || raster::isHelperOperation(request.op))
+                request.op == op::kGeoproject || request.op == op::kTrack || raster::isHelperOperation(request.op))
             {
                 const auto threads = tolerant([&] { return raster::buildThreadsFromJson(request.params); });
                 return buildLimits(std::max<uint64_t>(hardwareThreads(), static_cast<uint64_t>(std::max(0, threads.value_or(0)))));
@@ -283,9 +283,33 @@ namespace gdalutil
 
         // ---- the folders of a request
 
+        // The files of a video operation, or false when the request is none. A video and its
+        // subtitle file are read alone, not the folders around them: the parser of a video is
+        // given the two files the client decided on and needs no other one.
+        bool addVideoReads(std::vector<std::string> &paths, const raster::Request &request)
+        {
+            fs::path sidecar;
+            if (request.op == op::kTrack)
+                sidecar = tolerant([&] { return raster::trackParamsFromJson(request.params); }).sidecar;
+            else if (request.op == op::kProbe)
+            {
+                const auto params = tolerant([&] { return raster::probeParamsFromJson(request.params); });
+                if (params.kind != raster::ProbeKind::Video)
+                    return false;
+                sidecar = params.sidecar;
+            }
+            else
+                return false;
+            add(paths, request.path);
+            add(paths, sidecar);
+            return true;
+        }
+
         // The file and the folders around it that the operation reads
         void addRequestReads(std::vector<std::string> &paths, const raster::Request &request)
         {
+            if (addVideoReads(paths, request))
+                return;
             add(paths, folderOf(request.path));
             // The drawing a conversion was made from, with its coordinate system file next to it
             if (request.op == op::kProbe)

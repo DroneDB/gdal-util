@@ -30,7 +30,7 @@ The protocol is described in [PROTOCOL.md](PROTOCOL.md).
   again: the warm-up takes 2.4 ms off a photo thumbnail and 3.4 ms off that of a GeoTIFF. The
   warm-up reads no file of a user and leaves the server with its one thread. PROJ reopens its
   database in a forked child by itself.
-* The operations (`probe`, `thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`) are part of libddb (`src/library/raster_ops*.cpp` in the
+* The operations (`probe`, `thumbnail`, `photoTile`, `normalize`, `geoproject`, `cog`, `copc`, `vector`, `track`) are part of libddb (`src/library/raster_ops*.cpp` in the
   DroneDB repository); this program holds the modes, the server loop, the worker and the dispatch of
   a request to its operation. The program contains the library (it does not load `libddb`), and the
   only place that allows the opening of user files is this program's `main`.
@@ -76,7 +76,7 @@ What each request is allowed:
 
 | | |
 | --- | --- |
-| Read | the folder of `path`; the folders of the `source` and `sidecar` params and of the `inputs` of `copc`; the folder of the program, the libraries it loaded and the data files libddb ships (`proj.db`, `sensor_data.sqlite`, `timezone21.bin`, GDAL data); `GDAL_DATA`, `PROJ_DATA` and `PROJ_LIB`; the user directory of PROJ; `/proc/self`, `/dev/null`, `/dev/urandom`, `/etc/localtime`, `/usr/share/zoneinfo` |
+| Read | for a video probe and a `track`, the video and its subtitle file alone; else the folder of `path`; the folders of the `source` and `sidecar` params and of the `inputs` of `copc`; the folder of the program, the libraries it loaded and the data files libddb ships (`proj.db`, `sensor_data.sqlite`, `timezone21.bin`, GDAL data); `GDAL_DATA`, `PROJ_DATA` and `PROJ_LIB`; the user directory of PROJ; `/proc/self`, `/dev/null`, `/dev/urandom`, `/etc/localtime`, `/usr/share/zoneinfo` |
 | Write | the folder `out` lies in (for `vector`, `out` itself), which the client made |
 | Never | network sockets, `execve`, a new process (`fork`, `vfork`, a `clone` that is not a thread), `setsid` and `setpgid`, namespaces, signals to other processes |
 
